@@ -34,6 +34,7 @@ RUN set -eu; \
 | `20-emby-remoteimages-debug.py` | 同上文件 → `get_remote_image_by_id()` | 把 `Items/RemoteImages 未获取到返回数据，采用本地图片` 从 `info` 降为 `debug`（国产剧无 TMDB 图时必现，属正常回退） |
 | `30-image-internal-fallback.py` | `app/helper/image.py` | 新增 `ImageHelper._internal_equivalent_url()`；`fetch_image` / `async_fetch_image` 首次失败后用内网等价地址重试。修复 Telegram 等「服务端下图」渠道无图 |
 | `40-torrent-direct-then-proxy.py` | `app/helper/torrent.py` → `TorrentHelper.download_torrent()` | 拉取 `.torrent` 改为**直连优先 → 直连无响应才降级系统代理**。NAS 出网到部分站点/CDN 存在丢包与 MTU 黑洞（`ping -M do -s 1448` 全丢、`tcp_mtu_probing` 需设 2），报 `ReadTimeout` / `RemoteDisconnected`；只影响拉种子的 3 个请求，搜索/登录/RSS/announce 不动 |
+| `50-mp-server-http1.py` | `app/helper/server.py` → `_async_get` / `_async_post_json` / `_async_delete` | 中心服务（movie-pilot.org）请求强制 **HTTP/1.1**（`http2=False`），与上游 v3 的修复一致。NAS→Cloudflare 的 h2 握手偶发卡死（实测 13s / 15s 超时，h1 稳定 0.8~5s），v2 里 `timeout=15` + 失败静默返回 `[]` → 「订阅分享」「工作流分享」列表变「暂无数据」 |
 
 ## 本地验证（不用起容器）
 
