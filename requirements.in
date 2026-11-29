@@ -39,6 +39,9 @@ pillow-avif-plugin~=1.5.5
 pyTelegramBotAPI~=4.34.0
 telegramify-markdown~=1.2.0
 cloakbrowser~=0.5.3
+# 钉住 playwright（cloakbrowser 的传递依赖）：1.65 起 CLI 改为转发 node driver，
+# 在 slim-bookworm 里 `playwright install-deps chromium` 直接 exit 127 → 镜像构建失败。
+playwright~=1.64.1
 torrentool~=1.2.0
 fast-bencode~=1.1.8
 slack-bolt~=1.28.0
