@@ -524,13 +524,19 @@ class Emby:
 
     def get_remote_image_by_id(self, item_id: str, image_type: str) -> Optional[str]:
         """
-        根据ItemId从Emby查询TMDB的图片地址
+        根据ItemId从Emby获取图片地址
+        优先级：本地图片（内网探测 -> 外网播放地址） > TMDB(RemoteImages) > None
         :param item_id: 在Emby中的ID
-        :param image_type: 图片的类弄地，poster或者backdrop等
-        :return: 图片对应在TMDB中的URL
+        :param image_type: 图片的类型，poster或者backdrop等
+        :return: 图片URL
         """
         if not self._host or not self._apikey:
             return None
+        # netstorm-patch:local-image-first
+        # 本地图片优先级最高：先用内网探测本地是否存在该图片，有则直接返回外网播放地址
+        local_url = self.generate_external_image_link(item_id, image_type)
+        if local_url:
+            return local_url
         url = f"{self._host}emby/Items/{item_id}/RemoteImages"
         params = {
             "api_key": self._apikey
@@ -544,8 +550,8 @@ class Emby:
                         if image.get("ProviderName") == "TheMovieDb" and image.get("Type") == image_type:
                             return image.get("Url")
             # 数据为空
-            logger.info(f"Items/RemoteImages 未获取到返回数据，采用本地图片")
-            return self.generate_external_image_link(item_id, image_type)
+            logger.debug(f"Items/RemoteImages 未获取到返回数据，本地也无图片")  # netstorm-patch:remoteimages-debug
+            return None
         except Exception as e:
             logger.error(f"连接Items/Id/RemoteImages出错：" + str(e))
         return None
@@ -561,17 +567,26 @@ class Emby:
             logger.error("Emby外网播放地址未能获取或为空")
             return None
 
-        url = f"{self._playhost}Items/{item_id}/Images/{image_type}"
+        # netstorm-patch:internal-probe
+        # 外网播放地址只用于「返回给客户端」，探测必须走内网地址：
+        # NAS 访问自己的公网域名需要 NAT 回环(hairpin)，通常不通 -> 旧实现必然误报"未获取到返回数据"
+        external_url = f"{self._playhost}Items/{item_id}/Images/{image_type}"
+        probe_url = f"{self._host}emby/Items/{item_id}/Images/{image_type}" if self._host else external_url
         try:
-            res = RequestUtils().get_res(url)
-            if res and res.status_code != 404:
-                logger.info(f"影片图片链接:{res.url}")
-                return res.url
-            else:
-                logger.info("Items/Id/Images 未获取到返回数据或无该影片{}图片".format(image_type))
+            res = RequestUtils(timeout=10).get_res(probe_url)
+            code = getattr(res, "status_code", None)
+            if code == 200:
+                logger.debug(f"影片图片链接:{external_url}")
+                return external_url
+            if code == 404:
+                logger.debug("Items/Id/Images 该影片确实无{}图片，item_id={}".format(image_type, item_id))
                 return None
+            # netstorm-patch:local-image-probe
+            # 非 200/404 或异常：不直出本地地址（可能是 404 破图），返回 None 让上层回退 TMDB
+            logger.debug(f"Items/Id/Images 探测返回 {code}，本地无图，交由上层回退 TMDB")
+            return None
         except Exception as e:
-            logger.error(f"连接Items/Id/Images出错：" + str(e))
+            logger.debug(f"连接Items/Id/Images出错，本地无图，交由上层回退 TMDB：{str(e)}")
             return None
 
     def __refresh_emby_library_by_id(self, item_id: str) -> bool:
